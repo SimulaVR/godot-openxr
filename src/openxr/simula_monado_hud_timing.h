@@ -28,6 +28,23 @@ typedef struct SimulaFramePreparationSample {
 SIMULA_OPENXR_EXPORT uint32_t simula_openxr_debug_monado_hud_read_frame_preparation_samples_v1(
 		SimulaFramePreparationSample *out_samples, uint32_t max_samples);
 
+// Successful, rendered xrEndFrame calls, published immediately on return.
+// Independent stream: draining it does not consume the preparation/pre-wait data.
+// *_ns timestamps use the bridge clock (CLOCK_MONOTONIC on Linux). The submitted
+// display time is a correlation key, NOT actual presentation feedback or a unique
+// Monado frame ID. Match it with the xrEndFrame interval and runtime session data.
+typedef struct SimulaFrameSubmissionSample {
+	uint64_t sample_id; // Process-local sequence; not reset when HUD collection toggles.
+	uint64_t godot_frame_start_ns;
+	uint64_t xr_end_frame_begin_ns;
+	uint64_t xr_end_frame_end_ns;
+	int64_t display_time_xr; // Original XrFrameEndInfo.displayTime, in the XrTime domain.
+	uint64_t display_time_monotonic_ns; // 0 when time conversion is unavailable/failed.
+} SimulaFrameSubmissionSample;
+
+SIMULA_OPENXR_EXPORT uint32_t simula_openxr_debug_monado_hud_read_frame_submission_samples_v1(
+		SimulaFrameSubmissionSample *out_samples, uint32_t max_samples);
+
 SIMULA_OPENXR_EXPORT void simula_openxr_debug_monado_hud_set_active(int active);
 SIMULA_OPENXR_EXPORT void simula_openxr_debug_monado_hud_mark_godot_frame_start_now(void);
 SIMULA_OPENXR_EXPORT uint32_t simula_openxr_debug_monado_hud_read_samples(
@@ -40,7 +57,8 @@ SIMULA_OPENXR_EXPORT uint32_t simula_openxr_debug_monado_hud_read_samples(
 // Explicit timestamps also allow deterministic tests of frame association.
 void simula_openxr_debug_monado_hud_mark_frame_start(uint64_t now_ns);
 void simula_openxr_debug_monado_hud_begin_xr_frame(uint64_t frame_start_ns);
-void simula_openxr_debug_monado_hud_end_xr_frame(uint64_t now_ns, bool rendered);
+void simula_openxr_debug_monado_hud_end_xr_frame(uint64_t now_ns, bool rendered,
+		uint64_t end_frame_begin_ns, int64_t display_time_xr, uint64_t display_time_monotonic_ns);
 bool simula_openxr_debug_monado_hud_is_active();
 uint64_t simula_openxr_debug_monado_hud_now_ns();
 uint64_t simula_openxr_debug_monado_hud_valid_godot_frame_start_ns(uint64_t before_xr_wait_frame_ns);

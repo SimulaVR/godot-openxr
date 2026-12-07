@@ -49,6 +49,12 @@
 #include "openxr/extensions/xr_composition_layer_provider.h"
 #include "openxr/extensions/xr_extension_wrapper.h"
 #include "openxr/include/openxr_inc.h"
+#if !defined(WIN32) && !defined(ANDROID)
+#include <time.h>
+#ifndef XR_USE_TIMESPEC
+#define XR_USE_TIMESPEC
+#endif
+#endif
 #include <openxr/openxr_platform.h>
 
 // forward declare this
@@ -176,6 +182,10 @@ private:
 	// extensions
 	bool monado_stick_on_ball_ext = false;
 	bool monado_egl_enable_ext = false;
+#if !defined(WIN32) && !defined(ANDROID)
+	bool convert_timespec_time_ext = false;
+	PFN_xrConvertTimeToTimespecTimeKHR convert_time_to_timespec = nullptr;
+#endif
 
 	std::vector<const char *> enabled_extensions;
 	std::set<XRExtensionWrapper *> registered_extension_wrappers;

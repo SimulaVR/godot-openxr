@@ -1634,6 +1634,7 @@ bool OpenXRApi::initialiseInstance() {
 	request_extensions[XR_KHR_OPENGL_ENABLE_EXTENSION_NAME] = nullptr;
 #if !defined(WIN32)
 	request_extensions[XR_MNDX_EGL_ENABLE_EXTENSION_NAME] = &monado_egl_enable_ext;
+	request_extensions[XR_KHR_CONVERT_TIMESPEC_TIME_EXTENSION_NAME] = &convert_timespec_time_ext;
 #endif
 #endif
 
@@ -1715,6 +1716,16 @@ bool OpenXRApi::initialiseInstance() {
 	if (!xr_result(result, "Failed to create XR instance.")) {
 		return false;
 	}
+
+#if !defined(WIN32) && !defined(ANDROID)
+	convert_time_to_timespec = nullptr;
+	if (convert_timespec_time_ext) {
+		if (XR_FAILED(xrGetInstanceProcAddr(instance, "xrConvertTimeToTimespecTimeKHR",
+				(PFN_xrVoidFunction *)&convert_time_to_timespec))) {
+			convert_time_to_timespec = nullptr;
+		}
+	}
+#endif
 
 	XrInstanceProperties instanceProps = {
 		.type = XR_TYPE_INSTANCE_PROPERTIES,
@@ -2511,6 +2522,8 @@ void OpenXRApi::uninitialize() {
 	monado_stick_on_ball_ext = false;
 	monado_egl_enable_ext = false;
 #if !defined(WIN32) && !defined(ANDROID)
+	convert_timespec_time_ext = false;
+	convert_time_to_timespec = nullptr;
 	linux_graphics_binding_type = LINUX_GRAPHICS_BINDING_GLX;
 #endif
 	running = false;
@@ -3146,11 +3159,28 @@ void OpenXRApi::end_frame(uint32_t p_layer_count, const XrCompositionLayerBaseHe
 		.layerCount = p_layer_count,
 		.layers = p_layers,
 	};
+	const bool timing_active = simula_openxr_debug_monado_hud_is_active();
+	const uint64_t end_frame_begin_ns = timing_active ? simula_openxr_debug_monado_hud_now_ns() : 0;
 	XrResult result = xrEndFrame(session, &frameEndInfo);
-	if (simula_openxr_debug_monado_hud_is_active()) {
+	if (timing_active) {
+		const uint64_t end_frame_end_ns = simula_openxr_debug_monado_hud_now_ns();
+		uint64_t display_time_monotonic_ns = 0;
+#if !defined(WIN32) && !defined(ANDROID)
+		// XrTime has its own epoch; do not compare its raw value with Monado's
+		// CLOCK_MONOTONIC timestamps. Optional conversion must not affect rendering.
+		if (XR_SUCCEEDED(result) && p_layer_count > 0 && convert_time_to_timespec != nullptr) {
+			struct timespec display_time = {};
+			if (XR_SUCCEEDED(convert_time_to_timespec(instance, frameEndInfo.displayTime, &display_time)) &&
+					display_time.tv_sec >= 0 && display_time.tv_nsec >= 0 && display_time.tv_nsec < 1000000000) {
+				display_time_monotonic_ns = static_cast<uint64_t>(display_time.tv_sec) * 1000000000ULL +
+						static_cast<uint64_t>(display_time.tv_nsec);
+			}
+		}
+#endif
 		// Includes any synchronous GPU wait inside xrEndFrame (e.g. GLX glFinish).
 		simula_openxr_debug_monado_hud_end_xr_frame(
-				simula_openxr_debug_monado_hud_now_ns(), XR_SUCCEEDED(result) && p_layer_count > 0);
+				end_frame_end_ns, XR_SUCCEEDED(result) && p_layer_count > 0,
+				end_frame_begin_ns, frameEndInfo.displayTime, display_time_monotonic_ns);
 	}
 	xr_result(result, "failed to end frame!"); // just report the error
 }
