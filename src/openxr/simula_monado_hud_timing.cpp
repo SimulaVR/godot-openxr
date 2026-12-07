@@ -19,6 +19,7 @@ uint64_t g_next_monado_hud_timing_sample_id = 1;
 // Protected by the same mutex as the queues. A sample is published at the next
 // Godot start. Frames without a rendered XR submission publish an unavailable value.
 std::deque<SimulaFramePreparationSample> g_frame_preparation_samples;
+std::deque<double> g_frame_interval_samples;
 std::deque<SimulaFrameSubmissionSample> g_frame_submission_samples;
 uint64_t g_next_frame_submission_sample_id = 1;
 uint64_t g_frame_start_ns = 0;
@@ -32,6 +33,7 @@ void clear_timing_samples() {
 	std::lock_guard<std::mutex> lock(g_monado_hud_timing_sample_queue_mutex);
 	g_monado_hud_timing_sample_queue.clear();
 	g_frame_preparation_samples.clear();
+	g_frame_interval_samples.clear();
 	g_frame_submission_samples.clear();
 	g_frame_start_ns = 0;
 	g_xr_frame_start_ns = 0;
@@ -128,6 +130,10 @@ void simula_openxr_debug_monado_hud_mark_frame_start(uint64_t now_ns) {
 	}
 	std::lock_guard<std::mutex> lock(g_monado_hud_timing_sample_queue_mutex);
 	if (g_frame_start_ns != 0 && now_ns > g_frame_start_ns) {
+		if (g_frame_interval_samples.size() >= MAX_QUEUED_TIMING_SAMPLES) {
+			g_frame_interval_samples.pop_front();
+		}
+		g_frame_interval_samples.push_back(static_cast<double>(now_ns - g_frame_start_ns) / 1000000.0);
 		if (g_frame_preparation_samples.size() >= MAX_QUEUED_TIMING_SAMPLES) {
 			g_frame_preparation_samples.pop_front();
 		}
@@ -173,6 +179,20 @@ extern "C" SIMULA_OPENXR_EXPORT uint32_t simula_openxr_debug_monado_hud_read_fra
 	for (uint32_t i = 0; i < count; i++) {
 		out_samples[i] = g_frame_preparation_samples.front();
 		g_frame_preparation_samples.pop_front();
+	}
+	return count;
+}
+
+extern "C" SIMULA_OPENXR_EXPORT uint32_t simula_openxr_debug_monado_hud_read_frame_interval_samples_v1(
+		double *out_samples, uint32_t max_samples) {
+	if (out_samples == nullptr || max_samples == 0) {
+		return 0;
+	}
+	std::lock_guard<std::mutex> lock(g_monado_hud_timing_sample_queue_mutex);
+	const uint32_t count = std::min<uint32_t>(max_samples, static_cast<uint32_t>(g_frame_interval_samples.size()));
+	for (uint32_t i = 0; i < count; i++) {
+		out_samples[i] = g_frame_interval_samples.front();
+		g_frame_interval_samples.pop_front();
 	}
 	return count;
 }

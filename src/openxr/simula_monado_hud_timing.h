@@ -28,6 +28,12 @@ typedef struct SimulaFramePreparationSample {
 SIMULA_OPENXR_EXPORT uint32_t simula_openxr_debug_monado_hud_read_frame_preparation_samples_v1(
 		SimulaFramePreparationSample *out_samples, uint32_t max_samples);
 
+// Every consecutive Godot frame start, whether or not it submits an XR frame.
+// Independent FIFO of elapsed milliseconds, published at the second start.
+// No interval spans a HUD activation/deactivation boundary.
+SIMULA_OPENXR_EXPORT uint32_t simula_openxr_debug_monado_hud_read_frame_interval_samples_v1(
+		double *out_samples, uint32_t max_samples);
+
 // Successful, rendered xrEndFrame calls, published immediately on return.
 // Independent stream: draining it does not consume the preparation/pre-wait data.
 // *_ns timestamps use the bridge clock (CLOCK_MONOTONIC on Linux). The submitted
