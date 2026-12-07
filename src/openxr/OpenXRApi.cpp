@@ -3147,6 +3147,11 @@ void OpenXRApi::end_frame(uint32_t p_layer_count, const XrCompositionLayerBaseHe
 		.layers = p_layers,
 	};
 	XrResult result = xrEndFrame(session, &frameEndInfo);
+	if (simula_openxr_debug_monado_hud_is_active()) {
+		// Includes any synchronous GPU wait inside xrEndFrame (e.g. GLX glFinish).
+		simula_openxr_debug_monado_hud_end_xr_frame(
+				simula_openxr_debug_monado_hud_now_ns(), XR_SUCCEEDED(result) && p_layer_count > 0);
+	}
 	xr_result(result, "failed to end frame!"); // just report the error
 }
 
@@ -3822,6 +3827,7 @@ void OpenXRApi::process_openxr() {
 	}
 
 	if (simula_monado_hud_timing_active && simula_godot_frame_start_ns != 0) {
+		simula_openxr_debug_monado_hud_begin_xr_frame(simula_godot_frame_start_ns);
 		simula_openxr_debug_monado_hud_record_sample(
 				static_cast<double>(simula_before_xr_wait_frame_ns - simula_godot_frame_start_ns) / 1000000.0,
 				static_cast<double>(simula_after_xr_wait_frame_ns - simula_before_xr_wait_frame_ns) / 1000000.0);

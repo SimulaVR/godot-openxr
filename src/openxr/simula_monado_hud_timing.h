@@ -19,6 +19,15 @@ typedef struct SimulaOpenXRFrameTimingSample {
 	double xr_wait_frame_ms;
 } SimulaOpenXRFrameTimingSample;
 
+// Separate, versioned ABI: the original pre-wait/GC sample stream stays unchanged.
+// Negative values mean unavailable (e.g. preparation without a rendered XR frame).
+typedef struct SimulaFramePreparationSample {
+	double preparation_ms;
+} SimulaFramePreparationSample;
+
+SIMULA_OPENXR_EXPORT uint32_t simula_openxr_debug_monado_hud_read_frame_preparation_samples_v1(
+		SimulaFramePreparationSample *out_samples, uint32_t max_samples);
+
 SIMULA_OPENXR_EXPORT void simula_openxr_debug_monado_hud_set_active(int active);
 SIMULA_OPENXR_EXPORT void simula_openxr_debug_monado_hud_mark_godot_frame_start_now(void);
 SIMULA_OPENXR_EXPORT uint32_t simula_openxr_debug_monado_hud_read_samples(
@@ -28,6 +37,10 @@ SIMULA_OPENXR_EXPORT uint32_t simula_openxr_debug_monado_hud_read_samples(
 #ifdef __cplusplus
 }
 
+// Explicit timestamps also allow deterministic tests of frame association.
+void simula_openxr_debug_monado_hud_mark_frame_start(uint64_t now_ns);
+void simula_openxr_debug_monado_hud_begin_xr_frame(uint64_t frame_start_ns);
+void simula_openxr_debug_monado_hud_end_xr_frame(uint64_t now_ns, bool rendered);
 bool simula_openxr_debug_monado_hud_is_active();
 uint64_t simula_openxr_debug_monado_hud_now_ns();
 uint64_t simula_openxr_debug_monado_hud_valid_godot_frame_start_ns(uint64_t before_xr_wait_frame_ns);

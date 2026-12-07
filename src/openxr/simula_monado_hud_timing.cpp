@@ -16,6 +16,12 @@ std::atomic<uint64_t> g_pending_monado_hud_godot_frame_start_ns{0};
 std::mutex g_monado_hud_timing_sample_queue_mutex;
 std::deque<SimulaOpenXRFrameTimingSample> g_monado_hud_timing_sample_queue;
 uint64_t g_next_monado_hud_timing_sample_id = 1;
+// Protected by the same mutex as the queues. A sample is published at the next
+// Godot start. Frames without a rendered XR submission publish an unavailable value.
+std::deque<SimulaFramePreparationSample> g_frame_preparation_samples;
+uint64_t g_frame_start_ns = 0;
+uint64_t g_xr_frame_start_ns = 0;
+double g_preparation_ms = -1.0;
 
 constexpr size_t MAX_QUEUED_TIMING_SAMPLES = 1024;
 constexpr uint64_t MAX_REASONABLE_PRE_OPENXR_NS = 1000000000ULL;
@@ -23,6 +29,10 @@ constexpr uint64_t MAX_REASONABLE_PRE_OPENXR_NS = 1000000000ULL;
 void clear_timing_samples() {
 	std::lock_guard<std::mutex> lock(g_monado_hud_timing_sample_queue_mutex);
 	g_monado_hud_timing_sample_queue.clear();
+	g_frame_preparation_samples.clear();
+	g_frame_start_ns = 0;
+	g_xr_frame_start_ns = 0;
+	g_preparation_ms = -1.0;
 }
 
 } // namespace
@@ -42,7 +52,7 @@ extern "C" SIMULA_OPENXR_EXPORT void simula_openxr_debug_monado_hud_mark_godot_f
 		return;
 	}
 
-	g_pending_monado_hud_godot_frame_start_ns.store(simula_openxr_debug_monado_hud_now_ns(), std::memory_order_relaxed);
+	simula_openxr_debug_monado_hud_mark_frame_start(simula_openxr_debug_monado_hud_now_ns());
 }
 
 extern "C" SIMULA_OPENXR_EXPORT uint32_t simula_openxr_debug_monado_hud_read_samples(
@@ -107,4 +117,51 @@ void simula_openxr_debug_monado_hud_record_sample(double godot_frame_start_to_xr
 					xr_wait_frame_ms,
 			});
 	g_pending_monado_hud_godot_frame_start_ns.store(0, std::memory_order_relaxed);
+}
+
+void simula_openxr_debug_monado_hud_mark_frame_start(uint64_t now_ns) {
+	if (!simula_openxr_debug_monado_hud_is_active()) {
+		return;
+	}
+	std::lock_guard<std::mutex> lock(g_monado_hud_timing_sample_queue_mutex);
+	if (g_frame_start_ns != 0 && now_ns > g_frame_start_ns) {
+		if (g_frame_preparation_samples.size() >= MAX_QUEUED_TIMING_SAMPLES) {
+			g_frame_preparation_samples.pop_front();
+		}
+		g_frame_preparation_samples.push_back({g_preparation_ms});
+	}
+	g_frame_start_ns = now_ns;
+	g_xr_frame_start_ns = 0;
+	g_preparation_ms = -1.0;
+	g_pending_monado_hud_godot_frame_start_ns.store(now_ns, std::memory_order_relaxed);
+}
+
+void simula_openxr_debug_monado_hud_begin_xr_frame(uint64_t frame_start_ns) {
+	std::lock_guard<std::mutex> lock(g_monado_hud_timing_sample_queue_mutex);
+	g_xr_frame_start_ns = frame_start_ns == g_frame_start_ns ? frame_start_ns : 0;
+}
+
+void simula_openxr_debug_monado_hud_end_xr_frame(uint64_t now_ns, bool rendered) {
+	if (!simula_openxr_debug_monado_hud_is_active()) {
+		return;
+	}
+	std::lock_guard<std::mutex> lock(g_monado_hud_timing_sample_queue_mutex);
+	if (rendered && g_xr_frame_start_ns != 0 && g_xr_frame_start_ns == g_frame_start_ns && now_ns >= g_frame_start_ns) {
+		g_preparation_ms = static_cast<double>(now_ns - g_frame_start_ns) / 1000000.0;
+	}
+	g_xr_frame_start_ns = 0;
+}
+
+extern "C" SIMULA_OPENXR_EXPORT uint32_t simula_openxr_debug_monado_hud_read_frame_preparation_samples_v1(
+		SimulaFramePreparationSample *out_samples, uint32_t max_samples) {
+	if (out_samples == nullptr || max_samples == 0) {
+		return 0;
+	}
+	std::lock_guard<std::mutex> lock(g_monado_hud_timing_sample_queue_mutex);
+	const uint32_t count = std::min<uint32_t>(max_samples, static_cast<uint32_t>(g_frame_preparation_samples.size()));
+	for (uint32_t i = 0; i < count; i++) {
+		out_samples[i] = g_frame_preparation_samples.front();
+		g_frame_preparation_samples.pop_front();
+	}
+	return count;
 }
